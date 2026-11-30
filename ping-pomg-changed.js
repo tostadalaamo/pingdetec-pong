@@ -121,60 +121,45 @@ function escenario() {
     DrawPads();
 }
 
+
 async function conectarESP32() {
-
     try {
+        const response = await fetch("/update", { cache: "no-store" });
 
-        if (!("serial" in navigator)) {
-            alert("Conectate a la red Indetec-2026");
-            return;
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+
+        const values = new URLSearchParams(await response.text());
+        const p1 = Number(values.get("p1"));
+        const p2 = Number(values.get("p2"));
+
+        console.log("Potentiometers:", p1, p2);
+
+        if (!window.potInterval) {
+            window.potInterval = setInterval(readPotentiometers, 50);
         }
 
-        const port = await navigator.serial.requestPort();
-
-        await port.open({ baudRate: 115200 });
-
-        const reader = port.readable.getReader();
-        const decoder = new TextDecoder();
-
-        serialBuffer = "";
-
-        while (true) {
-
-            const { value, done } = await reader.read();
-
-            if (done) break;
-
-            serialBuffer += decoder.decode(value);
-
-            let lines = serialBuffer.split("\n");
-            serialBuffer = lines.pop();
-
-            
-            for (let line of lines) {
-
-                line = line.trim();
-
-                // Detectar el pulsador de reinicio
-                if (line === "RESET") {
-                    ReiniciarPartida();
-                    continue;
-                }
-
-                let valores = line.split(",");
-
-                if (valores.length !== 2) continue;
-            }
-        }
-                    
-        reader.releaseLock();
-
-    } catch (error) {
-
-        console.error(error);
-        alert("Error al conectar la ESP32.");
+    } catch (err) {
+        console.error("Error al leer los potenciometros", err);
     }
 }
+
+async function readPotentiometers() {
+    try {
+        const response = await fetch("/update", { cache: "no-store" });
+
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+
+        const values = new URLSearchParams(await response.text());
+        const p1 = Number(values.get("p1"));
+        const p2 = Number(values.get("p2"));
+
+        console.log("Posicion potenciometros", p1, p2);
+
+    } catch (err) {
+        console.error("Error al leer los potenciometros", err);
+    }
+}
+
 
 function StartGame() {
 
@@ -280,3 +265,4 @@ function ReiniciarPartida() {
     var ball = new Obj(DocWidth / 2, DocHeight / 2, 10);
     ball.drawBall();
 }
+
