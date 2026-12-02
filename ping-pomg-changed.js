@@ -22,6 +22,16 @@ let gameOver = false;
 
 let serialBuffer = "";
 
+// ---- Conexión con la ESP32 (potenciómetros) ----
+const ADC_MAX = 4095;      // ADC de 12 bits
+const PAD_HALF = 50;       // mitad del alto de la paleta (100 / 2)
+const SUAVIZADO = 0.35;    // 0-1: más alto = responde más rápido, más bajo = más suave
+const POLL_MS = 30;        // pausa entre consultas a /update
+const MAX_FALLOS = 5;      // errores seguidos antes de desconectar
+
+let conectado = false;
+let lastReset = 0;
+
 function canvasSetup() {
     DocHeight = window.innerHeight;
     DocWidth = window.innerWidth;
@@ -122,44 +132,68 @@ function escenario() {
 }
 
 
-async function conectarESP32() {
-    try {
-        const response = await fetch("/update", { cache: "no-store" });
+function conectarESP32() {
 
-        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    if (conectado) {
+        conectado = false;
+        return;
+    }
 
-        const values = new URLSearchParams(await response.text());
-        const p1 = Number(values.get("p1"));
-        const p2 = Number(values.get("p2"));
+    conectado = true;
+    lastReset = 0;
+    leerPotenciometros();
+}
 
-        console.log("Potentiometers:", p1, p2);
+async function leerPotenciometros() {
 
-        if (!window.potInterval) {
-            window.potInterval = setInterval(readPotentiometers, 50);
+    let fallos = 0;
+
+    while (conectado) {
+
+        try {
+
+            const resp = await fetch("/update", { cache: "no-store" });
+            if (!resp.ok) throw new Error("HTTP " + resp.status);
+
+            const datos = new URLSearchParams(await resp.text());
+
+            const p1 = parseInt(datos.get("p1"));
+            const p2 = parseInt(datos.get("p2"));
+            const reset = parseInt(datos.get("reset"));
+
+            // Esto del suavizado no es obligatorio, pero ayuda a que se sienta mejor el movimiento
+            if (!isNaN(p1)) Pad1YPos += (adcToY(p1) - Pad1YPos) * SUAVIZADO;
+            if (!isNaN(p2)) Pad2YPos += (adcToY(p2) - Pad2YPos) * SUAVIZADO;
+
+            // En el código que pasaste no estás revisando el pulsador
+            if (reset === 1 && lastReset === 0) ReiniciarPartida();
+            if (!isNaN(reset)) lastReset = reset;
+
+            // Si la bola está quieta nadie redibuja, así que lo hacemos acá
+            if (!RequestFrame) {
+                escenario();
+                if (!gameOver) new Obj(DocWidth / 2, DocHeight / 2, 10).drawBall();
+            }
+
+            fallos = 0;
+
+        } catch (error) {
+
+            console.error(error);
+            fallos++;
+
+            if (fallos >= MAX_FALLOS) {
+                conectado = false;
+                document.querySelector(".switch input").checked = false;
+                alert("Error al conectar la ESP32. ¿Estás en la red Indetec-2026?");
+                return;
+            }
         }
 
-    } catch (err) {
-        console.error("Error al leer los potenciometros", err);
+        // Por último, esperamos un momento antes de volver a hacer una nueva petición
+        await new Promise(r => setTimeout(r, POLL_MS));
     }
 }
-
-async function readPotentiometers() {
-    try {
-        const response = await fetch("/update", { cache: "no-store" });
-
-        if (!response.ok) throw new Error(`HTTP ${response.status}`);
-
-        const values = new URLSearchParams(await response.text());
-        const p1 = Number(values.get("p1"));
-        const p2 = Number(values.get("p2"));
-
-        console.log("Posicion potenciometros", p1, p2);
-
-    } catch (err) {
-        console.error("Error al leer los potenciometros", err);
-    }
-}
-
 
 function StartGame() {
 
